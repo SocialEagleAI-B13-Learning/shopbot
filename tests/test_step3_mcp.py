@@ -16,9 +16,12 @@ EXPECTED_TOOLS = {
     "update_cart_item", "remove_from_cart", "clear_cart", "get_delivery_estimate", "place_order",
     "get_order_status", "list_my_orders", "cancel_order", "request_return", "request_exchange",
     "get_store_policies", "create_support_ticket", "get_ticket_status",
+    "complete_the_look", "customers_also_bought", "shop_by_occasion", "recommend_for_me", "search_faq",
 }
 READ_ONLY = {"search_products", "get_product_details", "check_stock", "view_cart", "get_delivery_estimate",
-             "get_order_status", "list_my_orders", "get_store_policies", "get_ticket_status"}
+             "get_order_status", "list_my_orders", "get_store_policies", "get_ticket_status",
+             "complete_the_look", "customers_also_bought", "shop_by_occasion", "recommend_for_me",
+             "search_faq"}
 DESTRUCTIVE = {"cancel_order", "clear_cart"}
 CUSTOMER = {"name": "Mcp Tester", "email": "mcp@example.com", "phone": "9876511111", "city": "Chennai",
             "address": "5 Beach Road", "pincode": "600004"}

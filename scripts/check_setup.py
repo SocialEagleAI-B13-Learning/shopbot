@@ -51,7 +51,7 @@ PACKAGES = {
     "fastapi": "fastapi", "uvicorn": "uvicorn", "httpx": "httpx", "streamlit": "streamlit",
     "langchain": "langchain", "langchain_openai": "langchain-openai", "langgraph": "langgraph",
     "langchain_mcp_adapters": "langchain-mcp-adapters", "mcp": "mcp", "chromadb": "chromadb",
-    "networkx": "networkx", "rapidfuzz": "rapidfuzz", "pytest": "pytest",
+    "networkx": "networkx", "rapidfuzz": "rapidfuzz", "pytest": "pytest", "neo4j": "neo4j",
 }
 
 
@@ -125,6 +125,56 @@ def check_env_and_rules():
     return settings if key_ok else None
 
 
+def check_langsmith(online: bool) -> None:
+    import os
+    if os.getenv("LANGSMITH_TRACING", "").strip().lower() != "true":
+        report(OK, "LangSmith tracing off (optional - set LANGSMITH_TRACING=true to turn on)")
+        return
+    key = os.getenv("LANGSMITH_API_KEY", "").strip()
+    if not key:
+        report(FAIL, "LANGSMITH_TRACING=true but LANGSMITH_API_KEY is empty")
+        return
+    if not key.startswith("lsv2_"):
+        report(WARN, "LANGSMITH_API_KEY usually starts with 'lsv2_' - please double-check it")
+    project = os.getenv("LANGSMITH_PROJECT", "shopbot")
+    if not online:
+        report(OK, f"LangSmith configured (project '{project}') - run with --online to test the key")
+        return
+    try:
+        from langsmith import Client
+        next(iter(Client().list_projects(limit=1)), None)
+        report(OK, f"LangSmith key works - traces will go to project '{project}'")
+    except Exception as exc:  # noqa: BLE001
+        report(FAIL, f"LangSmith rejected the key or is unreachable: {type(exc).__name__}: {str(exc)[:120]}")
+
+
+def check_neo4j(online: bool) -> None:
+    from app.config import Settings
+    s = Settings()
+    if not s.neo4j_uri:
+        report(OK, "Knowledge graph: in-memory (set NEO4J_URI in .env to use Neo4j)")
+        return
+    if not s.neo4j_password:
+        report(FAIL, "NEO4J_URI is set but NEO4J_PASSWORD is empty")
+        return
+    if not online:
+        report(OK, f"Neo4j configured ({s.neo4j_uri}) - run with --online to test the connection")
+        return
+    try:
+        from app.knowledge_graph.backends import Neo4jGraph
+        g = Neo4jGraph(s.neo4j_uri, s.neo4j_username, s.neo4j_password, s.neo4j_database or None,
+                       connect_timeout=5)
+        g.ping()
+        products = g.stats().get("Product", 0)
+        g.close()
+        report(OK, f"Neo4j connected ({s.neo4j_uri}) - ShopBot products in graph: {products}"
+                   + ("" if products else "  -> run: python scripts/build_graph.py"))
+    except Exception as exc:  # noqa: BLE001
+        report(FAIL if s.kg_backend == "neo4j" else WARN,
+               f"Neo4j not reachable ({type(exc).__name__}: {str(exc)[:100]}). "
+               "Is the database started? ShopBot will use the in-memory graph meanwhile.")
+
+
 def check_online(settings) -> None:
     from openai import OpenAI
 
@@ -176,8 +226,16 @@ def main() -> int:
         report(FAIL, f"Could not load settings: {exc}")
     if "--online" in sys.argv and settings and settings.openai_api_key:
         check_online(settings)
+    try:
+        check_neo4j("--online" in sys.argv)
+    except Exception as exc:  # noqa: BLE001
+        report(WARN, f"Could not check Neo4j: {exc}")
+    try:
+        check_langsmith("--online" in sys.argv)
+    except Exception as exc:  # noqa: BLE001
+        report(WARN, f"Could not check LangSmith: {exc}")
     print("-" * 60)
-    print("All good! Step 1 complete." if problems == 0 else f"{problems} problem(s) to fix above.")
+    print("All good! Setup complete." if problems == 0 else f"{problems} problem(s) to fix above.")
     return 0 if problems == 0 else 1
 
 

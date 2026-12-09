@@ -16,6 +16,7 @@ from rapidfuzz import fuzz
 from app import rules_engine as R
 from app.clock import now_iso, today
 from app.config import rules, settings
+from app.i18n import english_terms, price_limit, search_query
 from app.excel_db import ExcelDB
 
 CUR = rules["store"]["currency_symbol"]
@@ -125,6 +126,13 @@ class Store:
     def search_products(self, query: str = "", category: str | None = None, gender: str | None = None,
                         color: str | None = None, size: str | None = None, max_price: float | None = None,
                         min_price: float | None = None, in_stock_only: bool = True, limit: int = 5) -> list[dict]:
+        # Tamil / Hindi / Tanglish / Hinglish words -> catalogue English ("சிவப்பு புடவை" -> "red saree"),
+        # and "1500க்குள்" / "1500 से कम" -> max_price=1500 when the caller didn't set one.
+        if max_price is None:
+            max_price = price_limit(query or "")
+        query = search_query(query or "")
+        category = " ".join(english_terms(category)) or category if category and not category.isascii() else category
+        color = " ".join(english_terms(color)) or color if color and not color.isascii() else color
         with self.db.session() as s:
             rows = s.all("Products")
         products = self._group(rows)

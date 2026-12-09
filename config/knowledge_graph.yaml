@@ -1,0 +1,51 @@
+# =====================================================================
+# ShopBot knowledge graph rules
+# The graph builder turns these rules + store.xlsx into Neo4j nodes and relationships.
+# Edit this file to change how outfits are put together - no code changes needed.
+# =====================================================================
+
+# Which categories complete an outfit with which (directional: "X pairs with Y").
+pairs_with:
+  T-Shirts:     [Jeans, Jackets, Footwear, Accessories-Watches]
+  Shirts:       [Jeans, Footwear, Accessories-Watches]
+  Customised:   [Jeans, Footwear]
+  Jeans:        [T-Shirts, Shirts, Tops, Footwear, Jackets]
+  Kurtas:       [Footwear, Accessories-Watches]
+  Kurtis:       [Jeans, Footwear, Accessories-Jewellery, Accessories-Bags]
+  Ethnic Sets:  [Footwear, Accessories-Jewellery, Accessories-Bags]
+  Sarees:       [Accessories-Jewellery, Footwear, Accessories-Bags]
+  Dresses:      [Footwear, Accessories-Bags, Accessories-Jewellery, Jackets]
+  Tops:         [Jeans, Footwear, Accessories-Bags, Accessories-Jewellery]
+  Jackets:      [T-Shirts, Jeans, Tops]
+  Footwear:     [Socks]
+  Kids Wear:    [Kids Wear]
+
+# Style of each product (a product can have several). Items only pair when their styles overlap,
+# unless one of them is "versatile" (goes with everything).
+styles:
+  ethnic:    {categories: [Kurtas, Kurtis, Ethnic Sets, Sarees], keywords: [Kolhapuri, Jhumka]}
+  formal:    {keywords: [Oxford, Formal, Leather, Steel Watch, Linen, Custom]}
+  casual:    {categories: [T-Shirts, Jeans, Tops, Jackets, Socks, Kids Wear], keywords: [Running, Flannel, Crop, Polo]}
+  party:     {categories: [Dresses], keywords: [Block Heel, Sling, Bodycon, Puffer, Oversized]}
+  versatile: {categories: [Accessories-Bags, Accessories-Watches]}
+
+# Occasions a product suits.
+occasions:
+  Festive: {tags: [festive], categories: [Ethnic Sets, Kurtas, Kurtis, Sarees], keywords: [Kolhapuri, Jhumka]}
+  Wedding: {tags: [premium], keywords: [Kanjivaram, Silk, Chikankari, Kurta Palazzo, Jhumka, Kolhapuri, Leather Formal, Steel Watch, Sling]}
+  Office:  {categories: [Shirts], keywords: [Oxford, Formal, Linen, Straight Rayon, Steel Watch, Sling, Polo, Leather]}
+  Party:   {keywords: [Party, Bodycon, Midi, Block Heel, Sling, Oversized, Denim Jacket, Crop]}
+  Casual:  {categories: [T-Shirts, Jeans, Tops, Kids Wear], keywords: [Running, Flannel, Socks, Relaxed]}
+  Winter:  {tags: [winter], categories: [Jackets], keywords: [Flannel]}
+
+# Colours that go with anything (used to score colour harmony).
+neutral_colors: [Black, White, Silver, Gold, Grey, Beige, Tan, Brown, Assorted, Multicolor,
+                 Dark Blue, Light Blue, Mid Blue, Blue, Navy Blue]
+
+# How a "pairs with" score is built (higher = better match).
+scoring:
+  category_rule: 1.0
+  style_match: 1.0
+  shared_occasion: 0.5
+  color_harmony: 0.3
+  bestseller: 0.2

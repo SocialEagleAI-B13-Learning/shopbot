@@ -1,0 +1,15 @@
+{
+  "event": "escalation",
+  "ticket_id": "TKT1002",
+  "priority": "High",
+  "customer_name": "Priya Raman",
+  "customer_email": "priya@example.com",
+  "order_id": "SB10001",
+  "message": "Saree arrived torn",
+  "support_email": "senthilkumarvaratharajan@hotmail.com",
+  "slack_channel": "#support-escalations",
+  "email_subject": "🟠 [High] ShopBot escalation TKT1002 - Priya Raman",
+  "email_html": "<h2>🙋 A customer wants to talk to a person</h2><p>Saree arrived torn</p>",
+  "slack_text": "🟠 *ShopBot escalation TKT1002* (High)\n*Customer:* Priya Raman  |  *Order:* SB10001\n> Saree arrived torn",
+  "console_url": "http://localhost:8601/Support_Console"
+}

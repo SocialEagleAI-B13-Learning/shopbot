@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import logging
 import os
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -25,6 +26,8 @@ from app.clock import today
 from app.config import rules, settings
 from app.excel_db import StoreBusyError
 from app.store import Store, StoreError
+
+log = logging.getLogger("shopbot.mcp")
 
 INSTRUCTIONS = (
     "Tools for ShopBot, an Indian fashion store (prices in INR). "
@@ -74,6 +77,66 @@ def safe(fn: Callable[..., Any]) -> Callable[..., Any]:
             return {"ok": False, "error": "store_missing",
                     "message": "The store is not set up yet. Run: python scripts/seed_store.py"}
     return wrapper
+
+
+# ------------------------------------------------------------------ knowledge graph access
+_kg = None
+_kg_path: Path | None = None
+
+
+def get_graph(force_memory: bool = False):
+    """Knowledge graph for the current store (Neo4j if configured and reachable, else in-memory)."""
+    global _kg, _kg_path
+    from app.knowledge_graph import open_graph
+    from app.knowledge_graph.backends import MemoryGraph
+    store = get_store()
+    if force_memory or _kg is None or _kg_path != store.db.path:
+        _kg = open_graph(store, backend=MemoryGraph() if force_memory else None)
+        _kg_path = store.db.path
+    return _kg
+
+
+def with_graph(fn: Callable[..., dict]) -> dict:
+    """Run a graph query; if Neo4j fails mid-demo, switch to the in-memory graph and retry once."""
+    try:
+        return fn(get_graph())
+    except StoreError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if _kg is not None and _kg.backend_name == "memory":
+            raise
+        log.warning("Knowledge graph error (%s) - falling back to in-memory graph", exc)
+        return fn(get_graph(force_memory=True))
+
+
+# ------------------------------------------------------------------ FAQ index access
+_faq = None
+_faq_key: tuple | None = None
+
+
+def get_faq_index():
+    """FAQ vector index (built on first use; rebuilt automatically when docs/rules/embedder change)."""
+    global _faq, _faq_key
+    from rag.embeddings import get_embedder
+    from rag.index import FAQIndex
+    key = (os.getenv("CHROMA_DIR") or str(settings.chroma_dir), os.getenv("EMBEDDINGS_PROVIDER", "auto"))
+    if _faq is None or key != _faq_key:
+        _faq = FAQIndex(embedder=get_embedder())
+        _faq.ensure_built()
+        _faq_key = key
+    return _faq
+
+
+def _learn_from_order(result: dict, email: str, name: str) -> None:
+    """Feed a new order into the graph so 'customers also bought' learns immediately."""
+    if not result.get("ok"):
+        return
+    try:
+        order = get_store().get_order(result["order_id"], email=email)
+        if _kg is not None:
+            _kg.record_order(email, name, [i["product_id"] for i in order["items"]])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not update graph after order: %s", exc)
 
 
 class OrderLine(BaseModel):
@@ -182,7 +245,9 @@ def place_order(session_id: str, name: str, email: str, phone: str, city: str, a
     lines = [i.model_dump() if isinstance(i, OrderLine) else dict(i) for i in items] if items else None
     customer = {"name": name, "email": email, "phone": phone, "city": city, "address": address,
                 "pincode": pincode}
-    return get_store().place_order(session_id, customer, payment_mode, card_last4, express, lines)
+    result = get_store().place_order(session_id, customer, payment_mode, card_last4, express, lines)
+    _learn_from_order(result, email, name)
+    return result
 
 
 @mcp.tool(annotations=READ, structured_output=True)
@@ -225,6 +290,60 @@ def request_exchange(order_id: str, product_id: str, new_size: str, size: str | 
     return get_store().request_exchange(order_id, product_id, new_size, size=size, email=email, phone=phone)
 
 
+# ================================================================== knowledge graph (recommendations)
+@mcp.tool(annotations=READ, structured_output=True)
+@safe
+def complete_the_look(product_id: str, limit: int = 3, max_price: float | None = None) -> dict[str, Any]:
+    """Items that complete an outfit with this product (from the product knowledge graph), in stock now.
+
+    Use after a customer adds something to the cart, e.g. kurti -> jhumkas + Kolhapuri chappals.
+    Each suggestion has a 'why' explaining the match (style, occasion, colour)."""
+    return with_graph(lambda kg: kg.complete_the_look(product_id, max(1, min(limit, 5)), max_price))
+
+
+@mcp.tool(annotations=READ, structured_output=True)
+@safe
+def customers_also_bought(product_id: str, limit: int = 3) -> dict[str, Any]:
+    """Products that other customers bought together with this one (from real orders in the graph)."""
+    return with_graph(lambda kg: kg.customers_also_bought(product_id, max(1, min(limit, 5))))
+
+
+@mcp.tool(annotations=READ, structured_output=True)
+@safe
+def shop_by_occasion(occasion: str, gender: str | None = None, budget: float | None = None,
+                     limit: int = 6) -> dict[str, Any]:
+    """Outfit ideas for an occasion: Wedding, Festive (Diwali, Pongal...), Office, Party, Casual, Winter.
+
+    Free text works ('cousin's wedding', 'diwali', 'ooty trip'). gender: Men / Women / Kids.
+    budget: maximum total in rupees. Returns matching items plus a ready outfit within the budget."""
+    return with_graph(lambda kg: kg.shop_by_occasion(occasion, gender, budget, max(1, min(limit, 10))))
+
+
+@mcp.tool(annotations=READ, structured_output=True)
+@safe
+def recommend_for_me(email: str, phone: str | None = None, limit: int = 4) -> dict[str, Any]:
+    """Personal picks based on the customer's past orders. Purchase history is used only when the
+    phone number matches the account; otherwise returns bestsellers."""
+    return with_graph(lambda kg: kg.recommend_for_me(email, phone, max(1, min(limit, 6))))
+
+
+# ================================================================== FAQ (RAG)
+@mcp.tool(annotations=READ, structured_output=True)
+def search_faq(query: str, k: int = 3) -> dict[str, Any]:
+    """Search ShopBot's FAQ / policy documents (shipping, returns, payments, refunds, cancellation, sizes,
+    product care, privacy, support). Pass the question in ENGLISH (translate first).
+
+    Returns the best matching passages with their source. If answer_found is false, do NOT guess -
+    offer to connect the customer with the support team."""
+    try:
+        return get_faq_index().search(query, k=max(1, min(k, 5)))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("FAQ search failed: %s", exc)
+        return {"ok": False, "error": "faq_unavailable", "answer_found": False, "results": [], "sources": [],
+                "message": "The help documents are temporarily unavailable. Offer to connect the customer "
+                           "with the support team."}
+
+
 # ================================================================== policies & tickets
 POLICY_TOPICS = Literal["shipping", "returns", "payment", "cancellation", "refunds", "support", "all"]
 
@@ -247,9 +366,12 @@ def get_store_policies(topic: POLICY_TOPICS = "all") -> dict[str, Any]:
 @safe
 def create_support_ticket(session_id: str, message: str, category: str = "General", email: str = "",
                           name: str = "", order_id: str = "",
-                          priority: Literal["Low", "Normal", "High", "Urgent"] = "Normal") -> dict[str, Any]:
-    """Log an issue for the human support team (complaints, damaged items, payment problems)."""
-    return get_store().create_ticket(session_id, message, category, email, name, order_id, priority)
+                          priority: Literal["Low", "Normal", "High", "Urgent"] = "Normal",
+                          channel: Literal["Chat", "Live chat", "Email", "Phone"] = "Chat") -> dict[str, Any]:
+    """Log an issue for the human support team (complaints, damaged items, payment problems).
+
+    Use category="Escalation" and channel="Live chat" when the customer wants to talk to a person."""
+    return get_store().create_ticket(session_id, message, category, email, name, order_id, priority, channel)
 
 
 @mcp.tool(annotations=READ, structured_output=True)

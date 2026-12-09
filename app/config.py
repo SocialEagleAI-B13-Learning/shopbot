@@ -48,29 +48,45 @@ class Settings:
     use_offline_llm: bool = field(default_factory=lambda: _env_bool("USE_OFFLINE_LLM"))
     ollama_base_url: str = field(default_factory=lambda: _env("OLLAMA_BASE_URL", "http://localhost:11434"))
     ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "hermes3"))
+    # Use Hermes automatically when OpenAI fails (no internet, quota, outage)
+    llm_fallback_to_ollama: bool = field(default_factory=lambda: _env_bool("LLM_FALLBACK_TO_OLLAMA"))
+    # Ollama's default context (2-4K tokens) is too small for ShopBot's prompt + 21 tool schemas
+    ollama_num_ctx: int = field(default_factory=lambda: int(_env("OLLAMA_NUM_CTX", "16384") or 16384))
 
     # Data
     store_excel_path: Path = field(default_factory=lambda: _path(_env("STORE_EXCEL_PATH", "data/store.xlsx")))
     chroma_dir: Path = field(default_factory=lambda: _path(_env("CHROMA_DIR", "data/chroma")))
     faq_dir: Path = ROOT_DIR / "docs" / "faq"
 
+    # Knowledge graph (Neo4j). KG_BACKEND: auto = Neo4j if reachable else in-memory; neo4j; memory
+    kg_backend: str = field(default_factory=lambda: _env("KG_BACKEND", "auto"))
+    neo4j_uri: str = field(default_factory=lambda: _env("NEO4J_URI"))
+    neo4j_username: str = field(default_factory=lambda: _env("NEO4J_USERNAME", "neo4j"))
+    neo4j_password: str = field(default_factory=lambda: _env("NEO4J_PASSWORD"))
+    neo4j_database: str = field(default_factory=lambda: _env("NEO4J_DATABASE"))
+
     # Escalation
-    support_team_email: str = field(default_factory=lambda: _env("SUPPORT_TEAM_EMAIL"))
+    support_team_email: str = field(default_factory=lambda: _env("SUPPORT_TEAM_EMAIL", "senthilkumarvaratharajan@hotmail.com"))
     gmail_sender: str = field(default_factory=lambda: _env("GMAIL_SENDER"))
     gmail_app_password: str = field(default_factory=lambda: _env("GMAIL_APP_PASSWORD"))
     slack_channel: str = field(default_factory=lambda: _env("SLACK_CHANNEL", "#support-escalations"))
     slack_webhook_url: str = field(default_factory=lambda: _env("SLACK_WEBHOOK_URL"))
     n8n_escalation_webhook_url: str = field(default_factory=lambda: _env("N8N_ESCALATION_WEBHOOK_URL"))
 
+    # API
+    admin_api_key: str = field(default_factory=lambda: _env("ADMIN_API_KEY"))
+    cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:8601,http://127.0.0.1:8601"))
+    mcp_transport: str = field(default_factory=lambda: _env("MCP_TRANSPORT", "memory"))
+
     # App
-    api_base_url: str = field(default_factory=lambda: _env("API_BASE_URL", "http://localhost:8000"))
+    api_base_url: str = field(default_factory=lambda: _env("API_BASE_URL", "http://localhost:8100"))
     app_env: str = field(default_factory=lambda: _env("APP_ENV", "dev"))
     log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
 
     def masked(self) -> dict:
         """Settings safe to print: secrets show only their last 4 characters."""
         secret_fields = {"openai_api_key", "gmail_app_password", "slack_webhook_url",
-                         "n8n_escalation_webhook_url"}
+                         "n8n_escalation_webhook_url", "neo4j_password", "admin_api_key"}
         out = {}
         for key, value in self.__dict__.items():
             if key in secret_fields:

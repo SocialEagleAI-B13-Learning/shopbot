@@ -1,0 +1,84 @@
+{
+  "name": "ShopBot - Escalation alerts (Gmail + Slack)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "shopbot-escalation",
+        "options": {}
+      },
+      "id": "2505f039-4980-40d7-a94d-e6dffcb2e344",
+      "name": "ShopBot Escalation Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6d9d376f-b436-4aaa-820a-7d46de53e9f7"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.body.support_email }}",
+        "subject": "={{ $json.body.email_subject }}",
+        "emailType": "html",
+        "message": "={{ $json.body.email_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e596b1d2-60f9-42c8-ae2a-29bf38930264",
+      "name": "Email Support Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        300,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "support-escalations",
+          "mode": "name"
+        },
+        "text": "={{ $json.body.slack_text }}",
+        "otherOptions": {}
+      },
+      "id": "165cd723-df0c-49ab-92f8-d61ce44cef76",
+      "name": "Post to #support-escalations",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        300,
+        120
+      ]
+    }
+  ],
+  "connections": {
+    "ShopBot Escalation Webhook": {
+      "main": [
+        [
+          {
+            "node": "Email Support Team",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post to #support-escalations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "tags": []
+}

@@ -11,6 +11,23 @@ sys.path.insert(0, str(ROOT / "scripts"))
 TEST_DAY = "2026-12-09"          # a Wednesday; demo orders are placed relative to this
 
 
+@pytest.fixture(autouse=True)
+def _isolate_external_services(monkeypatch, tmp_path):
+    """Tests never call paid/external services or write to the real logs, even with a real .env:
+    no LangSmith uploads, keyword moderation instead of the OpenAI API, no escalation emails / Slack posts,
+    and logs in a temp folder."""
+    monkeypatch.setenv("LANGSMITH_TRACING", "false")
+    monkeypatch.setenv("MODERATION_PROVIDER", "keyword")
+    monkeypatch.setenv("GUARDRAILS_LOG", str(tmp_path / "guardrails.jsonl"))
+    # never send real escalation emails / Slack messages from tests
+    for var in ("N8N_ESCALATION_WEBHOOK_URL", "GMAIL_APP_PASSWORD", "SLACK_WEBHOOK_URL"):
+        monkeypatch.setenv(var, "")
+    monkeypatch.setenv("NOTIFY_LOG", str(tmp_path / "notifications.jsonl"))
+    # never talk to a real Ollama in tests, whatever .env says
+    monkeypatch.setenv("USE_OFFLINE_LLM", "false")
+    monkeypatch.setenv("LLM_FALLBACK_TO_OLLAMA", "false")
+
+
 @pytest.fixture(scope="session")
 def seeded_template(tmp_path_factory) -> Path:
     from seed_store import seed
