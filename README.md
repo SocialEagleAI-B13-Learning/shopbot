@@ -137,7 +137,7 @@ python scripts\seed_store.py
 python scripts\try_store.py
 pytest
 ```
-✅ Expected: `Created ...store.xlsx`, the journey printout (OK/NO lines), and `281 passed`.
+✅ Expected: `Created ...store.xlsx`, the journey printout (OK/NO lines), and `281 passed` (later steps add more tests).
 
 Open `data\store.xlsx` in Excel to look around, then **close Excel** before running the bot -
 Windows blocks saving while Excel has the file open. To start fresh: `python scripts\seed_store.py --force`.
@@ -165,6 +165,51 @@ Windows blocks saving while Excel has the file open. To start fresh: `python scr
 | SB10016 | Priya | Confirmed today |
 
 Stock demo cases: **TS01 size M is out of stock**, **KI01 size L has only 1 left**.
+
+## Step 3 — MCP server (the store as tools)
+
+`mcp_server/server.py` wraps `app/store.py` as an **MCP server** with 18 tools. Any MCP client
+(our LangGraph agents, the MCP Inspector, VS Code Copilot, Claude Desktop) can discover and call them.
+
+| Group | Tools |
+|---|---|
+| Catalogue | `search_products`, `get_product_details`, `check_stock` |
+| Cart | `add_to_cart`, `view_cart`, `update_cart_item`, `remove_from_cart`, `clear_cart` |
+| Orders | `get_delivery_estimate`, `place_order`, `get_order_status`, `list_my_orders` |
+| After-sales | `cancel_order`, `request_return`, `request_exchange` |
+| Support | `get_store_policies`, `create_support_ticket`, `get_ticket_status` |
+
+Design points:
+- **Annotated tools:** each tool is marked read-only, writes or destructive, so clients can ask for confirmation before destructive actions.
+- **Errors come back as data, not crashes:** `{"ok": false, "error": "cod_limit", "message": "..."}` - the agent reads the message and explains it to the customer.
+- **Schema validation:** wrong payment modes, quantities above 5 or missing fields are rejected before any code runs.
+- **No tool accepts a full card number or CVV** (there is a test for that).
+- **Two transports:** stdio (agents start it as a subprocess) and HTTP (`--http`, for deployment).
+
+### Run it
+```bat
+python scripts\try_mcp.py
+pytest
+```
+✅ Expected: `Connected to MCP server 'shopbot-store'`, the list of 18 tools, then OK/NO results; `395 passed`.
+
+### Optional: explore it visually in the MCP Inspector
+Needs Node.js (one time: `winget install -e --id OpenJS.NodeJS.LTS`, then reopen the terminal):
+```bat
+npx @modelcontextprotocol/inspector .venv\Scripts\python.exe -m mcp_server.server
+```
+A browser page opens → **Connect** → **Tools** → pick a tool, fill the fields, **Run Tool**.
+
+### Optional: use the tools inside VS Code Copilot Chat
+```bat
+copy scripts\vscode\mcp.json .vscode\mcp.json
+```
+Open Copilot Chat in **Agent** mode → the tools icon shows `shopbot` → ask *"Is the Anarkali kurti in size L in stock?"*
+
+### Run as an HTTP server
+```bat
+python -m mcp_server.server --http          # http://127.0.0.1:8001/mcp
+```
 
 ---
 
