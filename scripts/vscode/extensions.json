@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.debugpy",
+    "redhat.vscode-yaml",
+    "mechatronicholdings.vscode-excel-viewer",
+    "ms-vscode-remote.remote-ssh"
+  ]
+}

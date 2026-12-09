@@ -1,0 +1,72 @@
+# =====================================================================
+# ShopBot business rules  (single source of truth)
+# The Order agent, the FAQ documents and the tests all read from this file.
+# Change a value here and the whole bot follows it.
+# =====================================================================
+
+store:
+  name: ShopBot
+  team: CartWise AI
+  category: Fashion
+  currency: INR
+  currency_symbol: "₹"
+  languages: [en, ta, hi]          # English, Tamil, Hindi
+  support_hours: "9:00 AM - 9:00 PM IST, all 7 days"
+
+order_id:
+  prefix: "SB"
+  start_number: 10001               # first order = SB10001
+
+limits:
+  max_qty_per_item: 5
+  max_items_per_order: 10
+  min_order_value: 199
+
+shipping:
+  free_shipping_threshold: 999      # orders >= ₹999 ship free
+  standard_fee: 79
+  express_fee: 149                  # metro cities only
+  express_days: 1
+  delivery_days:                    # [min, max] business days after order
+    metro: [2, 3]
+    tier2: [4, 5]
+    other: [5, 7]
+  metro_cities: [Chennai, Bengaluru, Mumbai, Delhi, Hyderabad, Kolkata, Pune, Ahmedabad]
+  tier2_cities: [Coimbatore, Madurai, Tiruchirappalli, Salem, Kochi, Mysuru, Jaipur, Lucknow,
+                 Indore, Nagpur, Visakhapatnam, Vijayawada, Surat, Chandigarh, Bhopal]
+
+payment:
+  modes: [UPI, Card, NetBanking, COD]
+  cod:
+    max_order_value: 5000
+    fee: 49
+  card_storage: "masked_last4_only" # never store full card numbers or CVV
+
+cancellation:
+  allowed_until_status: Packed      # free cancel while Placed / Confirmed / Packed
+  after_shipping: "Refuse the delivery or raise a return after delivery"
+
+returns:
+  return_window_days: 7             # from delivery date
+  exchange_window_days: 10          # size/colour exchange
+  pickup_fee: 0
+  non_returnable_categories: [Innerwear, Socks, Accessories-Jewellery, Customised]
+  non_returnable_tags: [final_sale]
+  condition: "Unused, unwashed, with original tags and packaging"
+
+refunds:
+  UPI: "5-7 business days to the original UPI ID"
+  Card: "5-7 business days to the original card"
+  NetBanking: "5-7 business days to the original bank account"
+  COD: "48 hours to your UPI ID or bank account, or instantly as store credit"
+
+order_statuses:
+  flow: [Placed, Confirmed, Packed, Shipped, Out for Delivery, Delivered]
+  other: [Cancelled, Return Requested, Return Picked, Refunded, Exchange Requested]
+
+escalation:
+  live_chat_response_minutes: 15    # during support hours
+  email_response_hours: 4
+  auto_escalate_after_failed_answers: 2
+  triggers: ["talk to human", "speak to agent", "customer care", "complaint",
+             "manager", "not satisfied"]
