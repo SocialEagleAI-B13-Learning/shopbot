@@ -48,6 +48,10 @@ class Settings:
     use_offline_llm: bool = field(default_factory=lambda: _env_bool("USE_OFFLINE_LLM"))
     ollama_base_url: str = field(default_factory=lambda: _env("OLLAMA_BASE_URL", "http://localhost:11434"))
     ollama_model: str = field(default_factory=lambda: _env("OLLAMA_MODEL", "hermes3"))
+    # Agent framework: crewai (default) or langgraph (the original, kept as a backup)
+    agent_framework: str = field(default_factory=lambda: (_env("AGENT_FRAMEWORK", "crewai") or "crewai").lower())
+    # CrewAI model connector: native (crewai.LLM) or langchain (same models as the LangGraph agents)
+    crewai_llm: str = field(default_factory=lambda: (_env("CREWAI_LLM", "native") or "native").lower())
     # Use Hermes automatically when OpenAI fails (no internet, quota, outage)
     llm_fallback_to_ollama: bool = field(default_factory=lambda: _env_bool("LLM_FALLBACK_TO_OLLAMA"))
     # Ollama's default context (2-4K tokens) is too small for ShopBot's prompt + 21 tool schemas

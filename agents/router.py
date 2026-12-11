@@ -75,22 +75,27 @@ def _any(text: str, patterns: list[str]) -> bool:
 
 
 ORDER_ID = re.compile(r"\bSB\s?-?\d{5}\b", re.I)
+PRODUCT_ID = re.compile(r"\b(SR|KI|KT|SH|TS|JN|DR|ES|JK|KD|FW|AC|IN|SK|TP)\d{2}\b")
 HUMAN = [r"\b(talk|speak|chat|connect)\b.{0,20}\b(human|person|agent|someone|executive|representative|staff)\b",
-         r"\breal (person|human)\b", r"\bcustomer (care|service|support)\b", r"\bcomplain", r"\bcomplaint\b",
+         r"\breal (person|human)\b", r"\bcustomer (care|service|support)\b(?!\s*(hours|timings?|time))",
+         r"\bcomplain", r"\bcomplaint\b",
          r"\bmanager\b", r"\bnot (happy|satisfied)\b", r"\bescalat", r"\bhuman\b",
          r"மனிதர", r"ஏஜென்ட்", r"புகார்", r"கஸ்டமர் கேர்", r"ஆளிடம் பேச", r"ஆளுடன் பேச", r"யாரிடமாவது பேச",
-         r"इंसान", r"शिकायत", r"कस्टमर केयर", r"किसी से बात", r"एजेंट"]
+         r"इंसान", r"शिकायत", r"कस्टमर केयर", r"किसी से बात", r"एजेंट",
+         r"மேனேஜர", r"मैनेजर", r"\b(insaan|aadmi|banda) se baat\b", r"\baal kitta pes", r"\bsupport agent\b"]
 EXISTING = [r"\bmy order\b", r"\btrack", r"\bwhere is (my|the)\b", r"\border status\b", r"\bstatus of\b",
             r"\bcancel\b", r"\bwhen will (it|my)\b", r"\bnot (received|delivered|arrived)\b",
             r"\breturn (my|the|this|it)\b", r"\bexchange (my|the|this|it)\b", r"\bi want to (return|exchange)\b",
             r"\bdelivered\b", r"\brefund status\b", r"\bmy (previous|last|recent) order", r"\blist my orders\b",
             r"ஆர்டர் (எங்க|எப்போ|ஸ்டேட்டஸ்)", r"என் ஆர்டர்", r"கேன்சல்", r"ரிட்டர்ன்",
-            r"मेरा ऑर्डर", r"ऑर्डर कहाँ", r"कैंसल", r"रिटर्न करना", r"\bmera order\b", r"\border kahan\b"]
+            r"मेरा ऑर्डर", r"ऑर्डर कहाँ", r"कैंसल", r"रिटर्न करना", r"\bmera order\b", r"\border kahan\b",
+            r"\b(all|show|list) (of )?my orders\b", r"\bmy orders\b", r"\bella orders\b"]
 NEW_ORDER = [r"\b(buy|purchase|shop for|looking for|show me|i want|i need|need a|want a|want to buy|order (a|an|some|\d))\b",
              r"\badd (it |this |that |one |\d )?to (my )?cart\b", r"\b(my )?cart\b", r"\bcheckout\b",
              r"\b(price of|in stock|available in size|do you have)\b",
              r"\b(t-?shirts?|tees?|shirts?|jeans|kurtas?|kurtis?|sarees?|saris?|dress(es)?|tops?|jackets?|shoes|sandals|chappals?|watch|bag|jhumkas?|earrings|frock|sneakers)\b",
              r"\b(outfit|wear|recommend|suggest|match(es|ing)? with|goes with|wedding|diwali|pongal|party|festive)\b",
+             r"\b(watches|handbags?|gifts?|gift ideas?|office wear)\b", r"பரிசு", r"गिफ्ट", r"उपहार", r"உடை", r"कपड़े",
              r"வேணும்", r"வாங்க", r"சேலை", r"புடவை", r"குர்தி", r"சட்டை", r"காட்டு",
              r"चाहिए", r"खरीद", r"साड़ी", r"कुर्ती", r"कुर्ता", r"शर्ट", r"दिखाओ", r"\bchahiye\b", r"\bdikhao\b"]
 FAQ = [r"\bpolicy\b", r"\bhow (long|much|many|do|does|can|to)\b", r"\bdo you (deliver|ship|accept|offer|have a|support)\b",
@@ -99,9 +104,14 @@ FAQ = [r"\bpolicy\b", r"\bhow (long|much|many|do|does|can|to)\b", r"\bdo you (de
        r"\bwhat is your\b", r"\bis it safe\b", r"\bemi\b", r"\bgst\b", r"\binvoice\b", r"\bprivacy\b", r"\bgenuine\b",
        r"\bticket\b", r"\bwhich (items|languages)\b", r"\bcan i (pay|return|exchange|cancel|change)\b",
        r"எத்தனை நாள்", r"எப்படி", r"பாலிசி", r"ரீஃபண்ட்",
-       r"कितने दिन", r"कैसे", r"पॉलिसी", r"रिफंड", r"कैश ऑन डिलीवरी", r"\bkitne din\b", r"\bkaise\b"]
+       r"कितने दिन", r"कैसे", r"पॉलिसी", r"रिफंड", r"कैश ऑन डिलीवरी", r"\bkitne din\b", r"\bkaise\b",
+       r"\b(free shipping|shipping free|express delivery|minimum order|return pickup|pickup fee|support (timing|time)|"
+       r"timings?)\b", r"\bwhich cities\b", r"\bwhat if\b", r"\b(cannot|can't|can not) be returned\b",
+       r"\bnon.?returnable\b", r"\b(return|exchange|cancel)\b.{0,25}\b(mudiyuma|mudiyaadhu|sakte|after|policy)\b",
+       r"\bdays? (return|to return|to exchange)\b", r"நேரம்", r"समय", r"குறைந்தபட்ச", r"कम से कम", r"\bkitne piece\b",
+       r"எத்தனை வாங்க", r"कितने पीस", r"\bethana vaanga", r"\bendha (items|cities)\b", r"\bkaun se (items|shehron)\b"]
 GREETING = re.compile(r"^\s*(hi+|hello+|hey+|hai|hola|good (morning|afternoon|evening)|vanakkam|namaste|namaskar|"
-                      r"வணக்கம்|नमस्ते|नमस्कार)\s*[!.,]*\s*(shopbot|there|bot)?\s*[!.]*\s*$", re.I)
+                      r"வணக்கம்|नमस्ते|नमस्कार)\s*[!.,]*\s*(shopbot|there|bot|ji|जी|sir|madam)?\s*[!.]*\s*$", re.I)
 OFF_TOPIC = [r"\b(weather|cricket|football|movie|song|poem|joke|recipe|bitcoin|stock market|election|"
              r"homework|python|javascript|code|capital of|prime minister|news)\b"]
 DETAILS = [r"[\w.+-]+@[\w-]+\.[\w.]+", r"(?<!\d)[6-9]\d{9}(?!\d)", r"(?<!\d)[1-9]\d{5}(?!\d)",
@@ -146,6 +156,10 @@ class RuleClassifier:
         if ORDER_ID.search(t):
             return d("existing_order", 0.9, "mentions an order ID")
         terms = set(english_terms(t))
+        if PRODUCT_ID.search(t) and not _any(low, FAQ):   # "KI02 vilai evlo?", "Is DR01 available in S?"
+            return d("new_order", 0.8, "asks about a catalogue item")
+        if re.search(r"\bwhat if\b|\bif (my|the) (item|order)\b|வந்தால்|आए तो|aaye to|vandha enna", low):
+            return d("faq", 0.7, "asks what happens if...")
         if re.search(r"\b(damaged|defective|torn|broken)\b", low):
             return d("existing_order", 0.7, "problem with an item received")
         existing, faq, new = _any(low, EXISTING) or _any(t, EXISTING), _any(low, FAQ) or _any(t, FAQ), \

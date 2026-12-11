@@ -277,7 +277,9 @@ with st.sidebar:
     try:
         h = api.health()
         backup = f" · backup: {h['models']['fallback']}" if h["models"].get("fallback") else ""
-        st.caption(f"🟢 Connected · {h['models']['agent']}{backup} · {h['mcp_tools']} tools")
+        framework = {"crewai": "CrewAI", "langgraph": "LangGraph"}.get(h["models"].get("framework", ""), "")
+        framework = f"{framework} · " if framework else ""
+        st.caption(f"🟢 Connected · {framework}{h['models']['agent']}{backup} · {h['mcp_tools']} tools")
     except APIError:
         st.caption("🔴 API offline - start it with `python scripts/run_api.py`")
 

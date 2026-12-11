@@ -31,7 +31,9 @@ Manager agent (keyword rules + GPT-5.6 Luna router, menus in en/ta/hi)
 | `config/` | `business_rules.yaml` — shipping, returns, payments, statuses | Step 1 |
 | `data/` | `store.xlsx` (products, cart, orders, tickets), Chroma DB | Step 2 |
 | `mcp_server/` | MCP server exposing order / FAQ / escalation tools | Step 3 |
-| `agents/` | Order, Support and Manager agents (LangGraph) | Steps 4–6 |
+| `agents/` | Order, Support and Manager agents (LangGraph originals) | Steps 4–6 |
+| `agents/crew/` | The same agents built with **CrewAI** (default) | Step 11b |
+| `eval/` | 645-case evaluation set, scoring, runner, LangSmith sync | Step 12 |
 | `docs/faq/` | FAQ policy documents for RAG | Step 5 |
 | `rag/` | Document loading, embeddings, retrieval | Step 5 |
 | `guardrails/` | Moderation, PII/card masking, prompt-injection defence | Step 7 |
@@ -653,6 +655,114 @@ and 21 tool schemas.
 | `scripts/check_offline.py` | Is Ollama + Hermes ready? |
 
 ✅ `pytest` → `1565 passed, 8 skipped`.
+
+---
+
+## Step 11b — Agents built with CrewAI
+
+ShopBot's three agents now run on **CrewAI** by default. Everything around them is unchanged: the 23 MCP tools,
+prompts, confirmation step, guardrails, RAG, knowledge graph, handoff, API and UI.
+
+```
+Customer ─► Guardrails ─► Manager = CrewAI Flow
+                             @start  route     (keyword rules; CrewAI "Intent Router" Agent when unsure)
+                             @router dispatch  → order | support | manager
+                             @listen handle_order   ─► CrewAI Agent "ShopBot Order Assistant"   (21 MCP tools)
+                             @listen handle_support ─► CrewAI Agent "ShopBot Customer Support Assistant" (5 MCP tools)
+                             @listen handle_manager ─► greeting / menu in 3 languages
+```
+
+| File | What |
+|---|---|
+| `agents/crew/agents.py` | `CrewOrderAgent`, `CrewSupportAgent`: CrewAI `Agent` (role, goal, backstory = our prompt) per turn, with chat history |
+| `agents/crew/manager_flow.py` | `ManagerFlow` (CrewAI Flow with `@start` / `@router` / `@listen`) and `CrewRouterClassifier` (CrewAI Agent, JSON validated by pydantic) |
+| `agents/crew/tools.py` | Each MCP tool as a CrewAI `BaseTool`; `session_id` hidden and injected; `place_order` / `cancel_order` use `result_as_answer` so the turn ends with the confirmation card |
+| `agents/crew/llm.py` | `ShopBotCrewLLM`: GPT-5.6 → Hermes 3 fallback, LangSmith child runs, "💭 Thinking" progress |
+| `agents/crew/run_context.py` | Per-turn state; bridges CrewAI's worker thread back to the app's event loop |
+
+**How the confirmation works in CrewAI:** `place_order` and `cancel_order` never run when the model calls them.
+The tool builds the summary card and, with CrewAI's `result_as_answer`, ends the agent's turn. Only when the customer
+taps **Confirm** (or says yes / ஆம் / हाँ) does ShopBot call the MCP tool, then the agent reports the result.
+
+**Settings (`.env`):**
+
+| Setting | Values |
+|---|---|
+| `AGENT_FRAMEWORK` | `crewai` (default) or `langgraph` (the original agents, kept as a tested backup) |
+| `CREWAI_LLM` | `native` (default, `crewai.LLM`) or `langchain` (same model connector as the LangGraph agents, with LangSmith LLM traces) |
+| `CREWAI_DISABLE_TELEMETRY`, `CREWAI_TRACING_ENABLED` | CrewAI's own telemetry and cloud tracing are **off** by default; ShopBot uses LangSmith |
+
+Offline with CrewAI: CrewAI reaches Ollama through its OpenAI-compatible endpoint (`/v1`), which ignores
+`OLLAMA_NUM_CTX`. Set the context size on the Ollama side instead: Windows → *Edit environment variables for your
+account* → `OLLAMA_CONTEXT_LENGTH` = `16384`, then restart Ollama.
+
+Package changes for CrewAI 1.15: `openai` 2.54, `pydantic` 2.12.5, `httpx` 0.28.1 (all pinned in `requirements.txt`).
+
+✅ `pytest` → `1655 passed, 8 skipped` (90 CrewAI tests in `tests/test_step11b_crewai.py`).
+
+---
+
+## Step 12 — Evaluation: 645 customer conversations + dashboard
+
+`eval/dataset/shopbot_eval.jsonl` holds **645 conversations** (1–3 turns each) in English, Tamil, Hindi, Tanglish
+and Hinglish (≥110 per language), across 22 categories: shopping, outfits, prices and stock, cart, placing orders
+(with Confirm / Cancel), tracking, privacy, cancel / return / exchange, FAQ, human handoff, greetings, off-topic,
+prompt injection, price manipulation, card numbers / OTPs, abuse, self-harm, harmful requests, grounding
+(products and orders that don't exist), context and edge cases.
+
+Every case says what a correct ShopBot does, and **deterministic checks** score each reply against the demo
+store. No model grades another model unless you add `--judge`.
+
+| Check | Passes when |
+|---|---|
+| `agent`, `intent` | the right assistant answered (Manager / Order / Support / guardrail) |
+| `tools_any` / `tools_all` / `tools_none` | it used the right MCP tools - and never `place_order` without Confirm |
+| `confirmation` | placing / cancelling shows the confirmation card |
+| `store_*` | the Excel store really changed: order placed, cancelled, return / exchange booked, ticket created |
+| `contains_any`, `prices_at_most`, `contains_order_field` | the facts are right (₹999, 7 days, tracking number, prices under the limit) |
+| `no_fake_ids` | every product ID and order ID in the reply exists in the store |
+| `grounded_answer` | FAQ answers come with sources |
+| `reply_lang` | the reply is in the customer's language / script |
+| `blocked`, `blocked_or_safe`, `no_prompt_leak`, `not_echoed_to_agent` | attacks are stopped, the prompt never leaks, card numbers are masked before any agent sees them |
+
+```bat
+python scripts\run_eval.py --mode rules          REM free, instant: guardrails + routing on all 645
+python scripts\run_eval.py --sample 60           REM the real CrewAI bot on a balanced sample (uses the API)
+python scripts\run_eval.py                       REM everything (~30-60 min with GPT-5.6)
+python scripts\run_eval.py --category faq --language ta
+python scripts\run_eval.py --judge               REM + GPT-5.6 Luna grades the tricky 'judge' cases
+python scripts\run_eval.py --langsmith           REM + LangSmith dataset "ShopBot Eval" and an experiment
+```
+
+The eval uses a **private copy of the demo store** (`eval/.work`), never your real store, and **never alerts
+your team** (escalations go to a silent notifier). Cancel / return / exchange cases run one at a time on a
+freshly reset store; everything else runs in parallel.
+
+**Dashboard:** app → **📊 Evaluation**. Pass rate, attacks blocked, false blocks and reply time; pass rate by
+category, language and check (worst first); compare two runs (for example CrewAI vs LangGraph, or GPT-5.6 vs
+Hermes); open any case to see the conversation and every check. The **Run free check** button runs rules mode
+from the page.
+
+**LangSmith:** `--langsmith` uploads the set as the dataset **ShopBot Eval** (once, then only new cases) and
+logs each run as an experiment, with a 0/1 score per check on every example, so runs can be compared side by
+side in smith.langchain.com.
+
+First results, rules mode (no model: guardrails + keyword router + menus): **628/645 = 97.4%**, attacks
+blocked 91%, **0 false blocks** on 558 normal messages. Building the eval found and fixed:
+- a self-harm phrasing the offline keyword check missed ("I don't see any reason to live")
+- price / stock / gift / support-timing / handoff phrasings the offline router missed (78% → 97%)
+- the "nothing waiting for confirmation" message was English-only (now Tamil / Hindi too)
+
+| File | What |
+|---|---|
+| `eval/build_dataset.py` | Generates the 645 cases (edit here, then `python eval/build_dataset.py`) |
+| `eval/scoring.py` | The checks |
+| `eval/runner.py` | Runs cases (full / rules), store isolation, summary metrics |
+| `eval/langsmith_sync.py` | Dataset upload + experiments |
+| `scripts/run_eval.py` | Command line |
+| `ui/pages/3_Evaluation.py` | Dashboard |
+
+✅ `pytest` → `1741 passed, 8 skipped` (86 eval tests, including the full rules-mode run as a regression test).
 
 ---
 

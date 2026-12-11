@@ -230,3 +230,8 @@ data/chroma/
 *.lock
 logs/*.log
 eval/reports/
+
+# Offline package downloads (CrewAI install helper) - not source code
+wheels_crewai/
+# Evaluation scratch store (scripts/run_eval.py)
+eval/.work/

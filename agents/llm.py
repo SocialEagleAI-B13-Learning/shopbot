@@ -78,7 +78,9 @@ def with_schema(llm: BaseChatModel, schema: Any) -> Runnable:
 def describe(cfg: Settings | None = None) -> dict:
     """What the /health endpoint and the UI show."""
     cfg = cfg or Settings()
+    framework = "langgraph" if cfg.agent_framework == "langgraph" else "crewai"
     if cfg.use_offline_llm:
-        return {"provider": "ollama", "router": "rules", "agent": f"{cfg.ollama_model} (offline)", "fallback": None}
+        return {"provider": "ollama", "router": "rules", "agent": f"{cfg.ollama_model} (offline)", "fallback": None,
+                "framework": framework}
     return {"provider": "openai", "router": cfg.model_router, "agent": cfg.model_agent,
-            "fallback": cfg.ollama_model if cfg.llm_fallback_to_ollama else None}
+            "fallback": cfg.ollama_model if cfg.llm_fallback_to_ollama else None, "framework": framework}

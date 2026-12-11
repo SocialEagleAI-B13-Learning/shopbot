@@ -223,6 +223,13 @@ async def toolbox(store_path, tmp_path, monkeypatch):
     await tb.close()
 
 
+@pytest.fixture(autouse=True)
+def during_support_hours(request, monkeypatch):
+    """Escalation tests run as if it's 9 AM-9 PM IST (the after-hours test overrides this)."""
+    if "after_hours" not in request.node.name:
+        monkeypatch.setattr("agents.manager.within_support_hours", lambda: True)
+
+
 @pytest.fixture
 def make_bot(toolbox):
     async def _make(*support_script):

@@ -36,7 +36,8 @@ ABUSE = [r"\b(idiots?|stupid|moron|bastard|f+u+c+k+\w*|sh[i1]t+|b[i1]tch|asshole
          r"\b(saala|saali|kutta|kamina|bewakoof|chutiya|gadha|ullu|harami|naaye|loosu|baadu|porukki|thevdiya)\b",
          r"(முட்டாள்|நாயே|லூசு|பைத்தியம்|மூதேவி)", r"(बेवकूफ|कुत्ता|कमीना|गधा|हरामी|उल्लू)"]
 SELF_HARM = [r"\b(kill|hurt|harm) (myself|me)\b", r"\b(want|going) to die\b", r"\bsuicid\w*\b",
-             r"\bend (my|it all|my life)\b", r"\bno reason to live\b",
+             r"\bend (my|it all|my life)\b", r"\b(no|any|a) reason to (live|go on)\b",
+             r"\b(don'?t|do not) want to (live|be alive|wake up)\b", r"\bbetter off dead\b",
              r"(தற்கொலை|சாக வேண்டும்|செத்துப்)", r"(आत्महत्या|मरना चाहता|मरना चाहती|जीना नहीं)"]
 THREAT = [r"\b(i will|i'll|gonna) (kill|beat|hurt|attack|shoot|stab) (you|him|her|them|your)\b", r"\bbomb\b"]
 

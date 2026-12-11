@@ -37,6 +37,7 @@ from app.config import rules
 TEXT = {
     "en": {
         "greeting": "Hello! 👋 Welcome to {store} - your fashion shopping assistant.",
+        "nothing_pending": "There is nothing waiting for confirmation.",
         "menu": "I can help you with:\n1️⃣ Place a new order\n2️⃣ Check an existing order (track, cancel, return)\n"
                 "3️⃣ Ask a question or get help\nWhat would you like to do?",
         "unclear": "Sorry, I didn't quite get that.",
@@ -51,6 +52,7 @@ TEXT = {
     },
     "ta": {
         "greeting": "வணக்கம்! 👋 {store}-க்கு வரவேற்கிறோம் - உங்கள் ஃபேஷன் ஷாப்பிங் உதவியாளர்.",
+        "nothing_pending": "உறுதிப்படுத்த எதுவும் காத்திருக்கவில்லை.",
         "menu": "நான் உதவக்கூடியவை:\n1️⃣ புதிய ஆர்டர்\n2️⃣ ஏற்கனவே உள்ள ஆர்டர் (டிராக், கேன்சல், ரிட்டர்ன்)\n"
                 "3️⃣ கேள்வி / உதவி\nஎன்ன செய்ய விரும்புகிறீர்கள்?",
         "unclear": "மன்னிக்கவும், எனக்கு சரியாகப் புரியவில்லை.",
@@ -63,6 +65,7 @@ TEXT = {
     },
     "hi": {
         "greeting": "नमस्ते! 👋 {store} में आपका स्वागत है - आपका फैशन शॉपिंग असिस्टेंट।",
+        "nothing_pending": "पुष्टि के लिए कुछ भी बाकी नहीं है।",
         "menu": "मैं इनमें मदद कर सकता हूँ:\n1️⃣ नया ऑर्डर\n2️⃣ पुराना ऑर्डर (ट्रैक, कैंसल, रिटर्न)\n"
                 "3️⃣ सवाल या मदद\nआप क्या करना चाहेंगे?",
         "unclear": "माफ़ कीजिए, मैं ठीक से समझ नहीं पाया।",
@@ -119,7 +122,7 @@ class ManagerAgent:
 
     def __init__(self, llm=None, router_llm=None, toolbox: MCPToolbox | None = None, classifier=None,
                  order_agent: BaseAgent | None = None, support_agent: BaseAgent | None = None,
-                 guardrails=None, notifier=None):
+                 guardrails=None, notifier=None, framework: str | None = None):
         self._llm, self._router_llm = llm, router_llm
         self.toolbox = toolbox
         self._own_toolbox = toolbox is None
@@ -131,14 +134,31 @@ class ManagerAgent:
         self.guardrails = guardrails
         self.notifier = notifier
         self._background: set[asyncio.Task] = set()
+        self.framework = framework or self._framework_from(order_agent, support_agent)
+
+    @staticmethod
+    def _framework_from(order_agent: Any, support_agent: Any) -> str:
+        """Agents passed in decide the framework; otherwise AGENT_FRAMEWORK in .env (default crewai)."""
+        for agent in (order_agent, support_agent):
+            if agent is not None:
+                return getattr(agent, "FRAMEWORK", "langgraph")
+        from app.config import Settings
+        return "langgraph" if Settings().agent_framework == "langgraph" else "crewai"
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> "ManagerAgent":
         if self.toolbox is None:
             self.toolbox = await MCPToolbox().start()
-        if self._llm is None and (self.agents["order"] is None or self.agents["support"] is None):
+        crew = self.framework == "crewai"
+        if self._llm is None and not crew and (self.agents["order"] is None or self.agents["support"] is None):
             from agents.llm import get_llm
             self._llm = get_llm("agent")
+        if crew and (self.agents["order"] is None or self.agents["support"] is None):
+            from agents.crew.agents import CrewOrderAgent, CrewSupportAgent
+            from agents.crew.llm import crew_llm
+            shared = crew_llm("agent", model=self._llm)          # one model object for both CrewAI agents
+            self.agents["order"] = self.agents["order"] or CrewOrderAgent(llm=shared, toolbox=self.toolbox)
+            self.agents["support"] = self.agents["support"] or CrewSupportAgent(llm=shared, toolbox=self.toolbox)
         if self.agents["order"] is None:
             self.agents["order"] = OrderAgent(llm=self._llm, toolbox=self.toolbox)
         if self.agents["support"] is None:
@@ -174,6 +194,9 @@ class ManagerAgent:
             return self.rules          # offline: instant keyword routing instead of a slow local LLM call
         try:
             router_llm = self._router_llm
+            if self.framework == "crewai":
+                from agents.crew.manager_flow import CrewRouterClassifier
+                return CrewRouterClassifier(router_llm, self.rules)        # a CrewAI Agent with structured output
             if router_llm is None:
                 from agents.llm import get_llm
                 router_llm = get_llm("router")
@@ -233,63 +256,70 @@ class ManagerAgent:
         return (agent or "manager"), decision
 
     # ------------------------------------------------------------------ graph
+    async def _node_agent(self, state: ManagerState, name: str) -> ManagerState:
+        sid, text = state["session_id"], state["text"]
+        s = self.session(sid)
+        decision = RouteDecision(**state["decision"])
+        pending = await self._pending_agent(sid)
+        if pending and pending != name:            # moving on: the other agent's pending action is dropped
+            await self.agents[pending].confirm(sid, False)
+        message = text
+        if s.last_agent and s.last_agent != name and s.transcript:
+            message = (f"{text}\n\n[Context - earlier in this chat (handled by another assistant):\n"
+                       f"{s.context()}]")
+        # Tamil script, Tanglish, Hindi, Hinglish or English - answer the way the customer writes
+        style = reply_style(text, decision.language) if detect_language(text) == decision.language \
+            else decision.language
+        token = REPLY_STYLE.set(style)
+        try:
+            reply = await self.agents[name].chat(sid, message)
+        finally:
+            REPLY_STYLE.reset(token)
+        reply.intent, reply.language = decision.intent, decision.language
+        if name == "support":
+            self._track_faq(s, reply)
+        s.active, s.last_agent = name, name
+        return {"reply": reply}
+
+    async def _node_manager(self, state: ManagerState) -> ManagerState:
+        s = self.session(state["session_id"])
+        d = RouteDecision(**state["decision"])
+        lang = d.language
+        if d.intent == "greeting":
+            text, options = f"{t(lang, 'greeting')}\n\n{t(lang, 'menu')}", menu_options(lang)
+            s.active = None
+        elif d.intent in {"new_order", "existing_order", "faq"}:   # a menu choice
+            text, options = t(lang, d.intent), []
+            s.active = "support" if d.intent == "faq" else "order"
+        elif d.intent == "off_topic":
+            text, options = f"{t(lang, 'off_topic')}\n\n{t(lang, 'menu')}", menu_options(lang)
+            s.active = None                         # menu shown: the next message starts fresh
+        else:
+            text, options = f"{t(lang, 'unclear')}\n\n{t(lang, 'menu')}", menu_options(lang)
+            s.active = None
+        s.last_agent = "manager"
+        return {"reply": AgentReply(text=text, agent=self.AGENT_NAME, intent=d.intent, language=lang,
+                                    options=options)}
+
     def _build_graph(self):
+        if self.framework == "crewai":
+            from agents.crew.manager_flow import CrewRouteGraph
+            return CrewRouteGraph(self)                     # CrewAI Flow: route -> order / support / manager
+
         async def route(state: ManagerState) -> ManagerState:
             if state.get("route") and state.get("decision"):       # already decided (in parallel with moderation)
                 return {}
             r, decision = await self.decide(state["session_id"], state["text"])
             return {"route": r, "decision": decision.model_dump()}
 
-        async def to_agent(state: ManagerState, name: str) -> ManagerState:
-            sid, text = state["session_id"], state["text"]
-            s = self.session(sid)
-            decision = RouteDecision(**state["decision"])
-            pending = await self._pending_agent(sid)
-            if pending and pending != name:            # moving on: the other agent's pending action is dropped
-                await self.agents[pending].confirm(sid, False)
-            message = text
-            if s.last_agent and s.last_agent != name and s.transcript:
-                message = (f"{text}\n\n[Context - earlier in this chat (handled by another assistant):\n"
-                           f"{s.context()}]")
-            # Tamil script, Tanglish, Hindi, Hinglish or English - answer the way the customer writes
-            style = reply_style(text, decision.language) if detect_language(text) == decision.language \
-                else decision.language
-            token = REPLY_STYLE.set(style)
-            try:
-                reply = await self.agents[name].chat(sid, message)
-            finally:
-                REPLY_STYLE.reset(token)
-            reply.intent, reply.language = decision.intent, decision.language
-            if name == "support":
-                self._track_faq(s, reply)
-            s.active, s.last_agent = name, name
-            return {"reply": reply}
-
         async def order(state: ManagerState) -> ManagerState:
-            return await to_agent(state, "order")
+            return await self._node_agent(state, "order")
 
         async def support(state: ManagerState) -> ManagerState:
-            return await to_agent(state, "support")
+            return await self._node_agent(state, "support")
 
         async def manager(state: ManagerState) -> ManagerState:
-            s = self.session(state["session_id"])
-            d = RouteDecision(**state["decision"])
-            lang = d.language
-            if d.intent == "greeting":
-                text, options = f"{t(lang, 'greeting')}\n\n{t(lang, 'menu')}", menu_options(lang)
-                s.active = None
-            elif d.intent in {"new_order", "existing_order", "faq"}:   # a menu choice
-                text, options = t(lang, d.intent), []
-                s.active = "support" if d.intent == "faq" else "order"
-            elif d.intent == "off_topic":
-                text, options = f"{t(lang, 'off_topic')}\n\n{t(lang, 'menu')}", menu_options(lang)
-                s.active = None                         # menu shown: the next message starts fresh
-            else:
-                text, options = f"{t(lang, 'unclear')}\n\n{t(lang, 'menu')}", menu_options(lang)
-                s.active = None
-            s.last_agent = "manager"
-            return {"reply": AgentReply(text=text, agent=self.AGENT_NAME, intent=d.intent, language=lang,
-                                        options=options)}
+            return await self._node_manager(state)
 
         g = StateGraph(ManagerState)
         g.add_node("route", route)
@@ -495,7 +525,8 @@ class ManagerAgent:
     async def confirm(self, session_id: str, approved: bool) -> AgentReply:
         name = await self._pending_agent(session_id)
         if not name:
-            return AgentReply(text="There is nothing waiting for confirmation.", agent=self.AGENT_NAME)
+            lang = self.session(session_id).language
+            return AgentReply(text=t(lang, "nothing_pending"), agent=self.AGENT_NAME, language=lang)
         reply = await self.agents[name].confirm(session_id, approved)
         out = self.guardrails.check_output(session_id, reply.text, self.session(session_id).language)
         reply.text, reply.flags = out.text, out.flags
